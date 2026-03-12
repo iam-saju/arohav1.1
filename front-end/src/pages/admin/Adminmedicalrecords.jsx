@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from "react";
+import { API_BASE_URL } from "../../config/api";
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  ⚙️  API CONFIG — set USE_REAL_API = true + BASE_URL when backend is ready
 // ─────────────────────────────────────────────────────────────────────────────
 const API = {
-  BASE_URL: "http://localhost:5000/api",
+  BASE_URL: API_BASE_URL,
   USE_REAL_API: false,
   EP: {
     list:      "/records",

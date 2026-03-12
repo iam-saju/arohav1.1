@@ -1,7 +1,7 @@
 const fs = require('fs');
 
 async function runVerification() {
-  const BASE_URL = "http://localhost:5000/api";
+  const BASE_URL = process.env.API_BASE_URL || "http://127.0.0.1:5050/api";
   
   try {
     // 1. Login as Admin

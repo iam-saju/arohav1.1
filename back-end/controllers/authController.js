@@ -1,47 +1,165 @@
 const User = require("../models/User");
+const Patient = require("../models/Patient");
+const Doctor = require("../models/Doctor");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const { isDemoMode, jwtSecret } = require("../config/runtime");
+const {
+  createDoctor,
+  createPatient,
+  createUser,
+  findUserByEmail,
+  findUserById,
+  withoutPassword,
+} = require("../config/demoStore");
+
+function toObjectId(userId) {
+  return isDemoMode() ? userId : userId;
+}
+
+function normalizeRole(role) {
+  return typeof role === "string" ? role.toUpperCase() : "PATIENT";
+}
+
+function formatUserPayload(user) {
+  return {
+    id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+  };
+}
+
+function createToken(user) {
+  return jwt.sign(
+    { id: user._id, role: user.role },
+    jwtSecret,
+    { expiresIn: process.env.JWT_EXPIRE_SECONDS ? Number(process.env.JWT_EXPIRE_SECONDS) : "1d" }
+  );
+}
+
+function createAvatar(name) {
+  return (name || "?")
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
+
+async function createRoleProfile(user, body) {
+  const role = normalizeRole(body.role);
+
+  if (role === "DOCTOR") {
+    const doctorPayload = {
+      userId: user._id,
+      doctorId: `D-${Date.now()}`,
+      name: user.name,
+      email: user.email,
+      phone: body.phone || "",
+      specialty: body.specialty || "",
+      department: body.department || "",
+      qualification: body.qualification || "",
+      experience: Number(body.experience || 0),
+      licenseNo: body.licenseNo || "",
+      consultFee: Number(body.consultFee || 0),
+      schedule: body.schedule || "Not set",
+      rating: 0,
+      avatar: createAvatar(user.name),
+    };
+
+    if (isDemoMode()) {
+      createDoctor(doctorPayload);
+      return;
+    }
+
+    await Doctor.create(doctorPayload);
+    return;
+  }
+
+  const patientPayload = {
+    userId: user._id,
+    patientId: `P-${Date.now()}`,
+    name: user.name,
+    email: user.email,
+    phone: body.phone || "",
+    age: body.age === undefined || body.age === "" ? undefined : Number(body.age),
+    gender: body.gender || undefined,
+    bloodGroup: body.bloodGroup || undefined,
+    dob: body.dob || undefined,
+    address: body.address || "",
+    doctorAssigned: body.assignedDoctor || body.doctorAssigned || "",
+    assignedDoctor: body.assignedDoctor || body.doctorAssigned || "",
+    emergencyContact: body.emergencyContact || "",
+    status: "Active",
+    avatar: createAvatar(user.name),
+  };
+
+  if (isDemoMode()) {
+    createPatient(patientPayload);
+    return;
+  }
+
+  await Patient.create({
+    ...patientPayload,
+    userId: toObjectId(user._id),
+  });
+}
 
 exports.signup = async (req, res) => {
-  try {
-    const { name, email, password, role } = req.body;
+  let user = null;
 
-    const existingUser = await User.findOne({ email });
+  try {
+    const { name, email, password } = req.body;
+    const role = normalizeRole(req.body.role);
+
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: "Name, email and password are required" });
+    }
+
+    if (!["DOCTOR", "PATIENT"].includes(role)) {
+      return res.status(400).json({ message: "Only doctor and patient signup is allowed" });
+    }
+
+    const existingUser = isDemoMode()
+      ? findUserByEmail(email)
+      : await User.findOne({ email });
+
     if (existingUser) {
       return res.status(400).json({ message: "User already exists" });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Determine user role (default to PATIENT)
-    const validRoles = ["ADMIN", "DOCTOR", "PATIENT"];
-    const userRole = validRoles.includes(role) ? role : "PATIENT";
+    user = isDemoMode()
+      ? createUser({
+          name,
+          email,
+          password: hashedPassword,
+          role,
+        })
+      : await User.create({
+          name,
+          email,
+          password: hashedPassword,
+          role,
+        });
 
-    const user = await User.create({
-      name,
-      email,
-      password: hashedPassword,
-      role: userRole
-    });
+    await createRoleProfile(user, req.body);
 
-    const token = jwt.sign(
-      { id: user._id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" }
-    );
+    const token = createToken(user);
 
     res.status(201).json({
       message: "Signup successful",
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role
-      }
+      user: formatUserPayload(user),
     });
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    if (!isDemoMode() && user?._id) {
+      await User.findByIdAndDelete(user._id);
+    }
+
+    res.status(400).json({ message: error.message || "Signup failed" });
   }
 };
 
@@ -49,38 +167,31 @@ exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // check if user exists
-    const user = await User.findOne({ email });
+    if (!email || !password) {
+      return res.status(400).json({ message: "Invalid email or password" });
+    }
+
+    const user = isDemoMode()
+      ? findUserByEmail(email)
+      : await User.findOne({ email });
 
     if (!user) {
       return res.status(400).json({ message: "Invalid email or password" });
     }
 
-    // compare password
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
       return res.status(400).json({ message: "Invalid email or password" });
     }
 
-    // create token
-    const token = jwt.sign(
-      { id: user._id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" }
-    );
+    const token = createToken(user);
 
     res.json({
       message: "Login successful",
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role
-      }
+      user: formatUserPayload(user),
     });
-
   } catch (error) {
     res.status(500).json({ message: "Server error" });
   }
@@ -88,15 +199,15 @@ exports.login = async (req, res) => {
 
 exports.getCurrentUser = async (req, res) => {
   try {
-
-    const user = await User.findById(req.user.id).select("-password");
+    const user = isDemoMode()
+      ? withoutPassword(findUserById(req.user.id))
+      : await User.findById(req.user.id).select("-password");
 
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
 
     res.json(user);
-
   } catch (error) {
     res.status(500).json({ message: "Server error" });
   }

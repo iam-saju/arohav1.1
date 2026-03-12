@@ -4,13 +4,14 @@ import {
   PieChart, Pie, Cell, RadialBarChart, RadialBar,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from "recharts";
+import { API_BASE_URL } from "../../config/api";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ██  API CONFIG  ─ Replace BASE_URL and toggle USE_REAL_API when backend ready
 // ─────────────────────────────────────────────────────────────────────────────
 const API_CONFIG = {
   USE_REAL_API: false,            // ← flip to true when backend is ready
-  BASE_URL: "http://localhost:5000/api",  // ← your backend base URL
+  BASE_URL: API_BASE_URL,  // ← your backend base URL
   ENDPOINTS: {
     stats:           "/dashboard/stats",
     patientTrend:    "/dashboard/patient-trend",

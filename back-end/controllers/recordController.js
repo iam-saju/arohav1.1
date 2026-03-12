@@ -1,4 +1,6 @@
 const Record = require("../models/Record");
+const { isDemoMode } = require("../config/runtime");
+const { createRecord: createRecordInDemoStore, listRecordsByPatient } = require("../config/demoStore");
 
 // Create a new record
 exports.createRecord = async (req, res) => {
@@ -15,7 +17,7 @@ exports.createRecord = async (req, res) => {
       color,
     } = req.body;
 
-    const newRecord = new Record({
+    const newRecordPayload = {
       patientId: req.user.id,
       title,
       type: type || "Analyzed Report",
@@ -26,9 +28,11 @@ exports.createRecord = async (req, res) => {
       tags: tags || [],
       icon: icon || "🤖",
       color: color || "#10b981",
-    });
+    };
 
-    const savedRecord = await newRecord.save();
+    const savedRecord = isDemoMode()
+      ? createRecordInDemoStore(newRecordPayload)
+      : await new Record(newRecordPayload).save();
     res.status(201).json(savedRecord);
   } catch (error) {
     console.error("Error creating record:", error);
@@ -39,7 +43,9 @@ exports.createRecord = async (req, res) => {
 // Get all records for a patient
 exports.getPatientRecords = async (req, res) => {
   try {
-    const records = await Record.find({ patientId: req.user.id }).sort({ date: -1 });
+    const records = isDemoMode()
+      ? listRecordsByPatient(req.user.id)
+      : await Record.find({ patientId: req.user.id }).sort({ date: -1 });
     res.status(200).json(records);
   } catch (error) {
     console.error("Error fetching patient records:", error);

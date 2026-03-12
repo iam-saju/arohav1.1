@@ -2,12 +2,13 @@ import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/useAuth";
 import CompareRecords from "../../components/CompareRecords";
+import { API_BASE_URL } from "../../config/api";
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  ⚙️  API CONFIG
 // ─────────────────────────────────────────────────────────────────────────────
 const API = {
-  BASE_URL: "http://localhost:5000/api",
+  BASE_URL: API_BASE_URL,
   USE_REAL_API: false,
   EP: {
     profile:      "/doctor/me",
@@ -20,15 +21,59 @@ const API = {
   },
 };
 
+function toDoctorAvatar(name) {
+  return (name || "DR")
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+}
+
+function withDoctorPrefix(name) {
+  if (!name) {
+    return "Doctor";
+  }
+
+  return /^dr\.?\s/i.test(name) ? name : `Dr. ${name}`;
+}
+
+function normalizeDoctorProfile(profile, fallbackUser) {
+  const baseName = profile?.name || fallbackUser?.name || EMPTY_DOCTOR_PROFILE.name;
+  const displayName = withDoctorPrefix(baseName);
+
+  return {
+    ...EMPTY_DOCTOR_PROFILE,
+    ...(profile || {}),
+    name: displayName,
+    email: profile?.email || fallbackUser?.email || EMPTY_DOCTOR_PROFILE.email,
+    id: profile?.id || fallbackUser?.id || fallbackUser?._id || EMPTY_DOCTOR_PROFILE.id,
+    userId: profile?.userId || fallbackUser?.id || fallbackUser?._id || profile?.id || EMPTY_DOCTOR_PROFILE.id,
+    avatar: profile?.avatar || toDoctorAvatar(displayName),
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  DUMMY DATA
 // ─────────────────────────────────────────────────────────────────────────────
-const DUMMY_DOCTOR = {
-  id:"D-001", name:"Dr. Arjun Pillai", email:"arjun.pillai@arohaai.com",
-  phone:"+91 98400 11111", specialty:"Cardiology", department:"Cardiac Sciences",
-  qualification:"MD, DM Cardiology", experience:14, licenseNo:"MCI-2010-AP",
-  consultFee:800, rating:4.8, schedule:"Mon–Fri", avatar:"AP",
-  patients:19, todayAppointments:7, pendingReports:4, newMessages:3,
+const EMPTY_DOCTOR_PROFILE = {
+  id: "",
+  name: "Doctor",
+  email: "",
+  phone: "",
+  specialty: "",
+  department: "",
+  qualification: "",
+  experience: 0,
+  licenseNo: "",
+  consultFee: 0,
+  rating: 0,
+  schedule: "",
+  avatar: "DR",
+  patients: 0,
+  todayAppointments: 0,
+  pendingReports: 0,
+  newMessages: 0,
 };
 
 const DUMMY_PATIENTS = [
@@ -158,10 +203,63 @@ function useDummyFetch(key, dummyData, delay=420) {
   return {data,loading};
 }
 
+function useDoctorProfile(user) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadProfile() {
+      if (!user) {
+        setData(null);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+
+      try {
+        const res = await fetch(`${API.BASE_URL}${API.EP.profile}`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        });
+
+        if (!res.ok) {
+          throw new Error(`Profile request failed: ${res.status}`);
+        }
+
+        const profile = await res.json();
+
+        if (!cancelled) {
+          setData(normalizeDoctorProfile(profile, user));
+        }
+      } catch (error) {
+        console.error("Doctor profile fetch failed:", error);
+
+        if (!cancelled) {
+          setData(normalizeDoctorProfile(null, user));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadProfile();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  return { data, loading };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  ADD NOTE MODAL
 // ─────────────────────────────────────────────────────────────────────────────
-function NoteModal({ patients, editNote, onClose, onSave }) {
+function NoteModal({ doctor, patients, editNote, onClose, onSave }) {
   const [form,setForm]=useState(editNote ? {patientId:editNote.patientId,note:editNote.note,pinned:editNote.pinned} : {patientId:"",note:"",pinned:false});
   const [saving,setSaving]=useState(false);
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
@@ -175,7 +273,7 @@ function NoteModal({ patients, editNote, onClose, onSave }) {
         const payload = {
           ...form,
           patientName: pat?.name || "Unknown",
-          doctorId: "D-001", // Placeholder until profile API is fully ready
+          doctorId: doctor?.id || doctor?.userId || "D-001",
           date: new Date().toISOString()
         };
         if (editNote) {
@@ -420,7 +518,7 @@ function OverviewPage({ doctor, patients, appointments, notes, messages, onViewP
             </div>
             <div>
               <div style={{fontSize:"0.68rem",color:"rgba(255,255,255,.45)",fontWeight:600,marginBottom:2}}>Welcome back,</div>
-              <div style={{fontSize:"1.3rem",fontWeight:800,color:"#fff",lineHeight:1.15}}>{doctor?.name||user?.name||"Doctor"}</div>
+              <div style={{fontSize:"1.3rem",fontWeight:800,color:"#fff",lineHeight:1.15}}>{doctor?.name || "Doctor"}</div>
               <div style={{fontSize:"0.7rem",color:"rgba(255,255,255,.5)",marginTop:3}}>{doctor?.specialty || "Cardiologist"} · {doctor?.department || "Cardiac Sciences"}</div>
             </div>
           </div>
@@ -958,8 +1056,7 @@ export default function DoctorDashboard() {
     return () => window.removeEventListener('open-compare', handleOpenCompare);
   }, []);
 
-  const {data:dummyDoctor,    loading:dl} = useDummyFetch("profile",      DUMMY_DOCTOR,       300);
-  const doctor = dummyDoctor ? { ...dummyDoctor, name: user?.name ? `Dr. ${user.name}` : dummyDoctor.name, email: user?.email || dummyDoctor.email } : null;
+  const { data:doctor, loading:dl } = useDoctorProfile(user);
   const {data:patients,  loading:pl} = useDummyFetch("patients",     DUMMY_PATIENTS,     420);
   const {data:appts,     loading:al} = useDummyFetch("appointments", DUMMY_APPOINTMENTS, 460);
   const {data:records,   loading:rl} = useDummyFetch("records",      DUMMY_RECORDS,      500);
@@ -1180,6 +1277,7 @@ export default function DoctorDashboard() {
 
       {noteModal && (
         <NoteModal
+          doctor={doctor}
           patients={patients}
           editNote={noteModal.editNote||null}
           onClose={()=>setNoteModal(null)}

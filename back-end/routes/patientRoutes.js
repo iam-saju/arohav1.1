@@ -1,8 +1,10 @@
 const express = require("express");
 const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware");
-const { getPatients, createPatient, updatePatient, deletePatient, updatePatientStatus } = require("../controllers/patientController");
+const roleMiddleware = require("../middleware/roleMiddleware");
+const { getPatients, createPatient, updatePatient, deletePatient, updatePatientStatus, getCurrentPatientProfile } = require("../controllers/patientController");
 
+router.get("/me", authMiddleware, roleMiddleware("PATIENT"), getCurrentPatientProfile);
 router.get("/", authMiddleware, getPatients);
 router.post("/", authMiddleware, createPatient);
 router.put("/:id", authMiddleware, updatePatient);

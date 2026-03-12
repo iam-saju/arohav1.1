@@ -5,14 +5,34 @@ import { useAuth } from "../context/useAuth";
 const BG_IMAGE = "PLACEHOLDER_B64";
 
 const Login = () => {
-  const { login } = useAuth();
+  const { login, signup } = useAuth();
   const navigate = useNavigate();
 
+  const [mode, setMode] = useState("signin");
   const [selectedRole, setSelectedRole] = useState("patient");
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const goToDashboard = (user) => {
+    if (user.role === "ADMIN") {
+      navigate("/admin/dashboard");
+    } else if (user.role === "DOCTOR") {
+      navigate("/doctor/dashboard");
+    } else if (user.role === "PATIENT") {
+      navigate("/patient/dashboard");
+    }
+  };
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setError("");
+    if (nextMode === "signup" && selectedRole === "admin") {
+      setSelectedRole("patient");
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -20,24 +40,31 @@ const Login = () => {
     setError("");
 
     try {
-      const user = await login(email, password);
+      if (mode === "signup") {
+        const user = await signup({
+          role: selectedRole.toUpperCase(),
+          name: fullName,
+          email,
+          password,
+        });
+        goToDashboard(user);
+      } else {
+        const user = await login(email, password);
 
-      if (user.role.toLowerCase() !== selectedRole) {
-        setError("Selected role does not match your account.");
-        setIsLoading(false);
-        return;
-      }
+        if (user.role.toLowerCase() !== selectedRole) {
+          setError("Selected role does not match your account.");
+          setIsLoading(false);
+          return;
+        }
 
-      if (user.role === "ADMIN") {
-        navigate("/admin/dashboard");
-      } else if (user.role === "DOCTOR") {
-        navigate("/doctor/dashboard");
-      } else if (user.role === "PATIENT") {
-        navigate("/patient/dashboard");
+        goToDashboard(user);
       }
     // eslint-disable-next-line no-unused-vars
     } catch (err) {
-      setError("Invalid email or password");
+      setError(
+        err?.response?.data?.message ||
+        (mode === "signup" ? "Signup failed" : "Invalid email or password")
+      );
     } finally {
       setIsLoading(false);
     }
@@ -54,6 +81,7 @@ const Login = () => {
     doctor: { border: "#0ea5e9", bg: "#e0f2fe", text: "#0369a1" },
     patient: { border: "#14b8a6", bg: "#f0fdfa", text: "#0f766e" },
   };
+  const visibleRoles = mode === "signup" ? roles.filter((role) => role.id !== "admin") : roles;
 
   const accent = roleAccent[selectedRole];
 
@@ -319,6 +347,37 @@ const Login = () => {
           margin-bottom: 0.75rem;
         }
 
+        .demo-creds {
+          margin-bottom: 0.9rem;
+          border-radius: 10px;
+          border: 1px solid #dbeafe;
+          background: #f8fbff;
+          padding: 0.85rem 0.95rem;
+        }
+
+        .demo-creds-title {
+          font-size: 0.72rem;
+          font-weight: 700;
+          color: #0f172a;
+          margin-bottom: 0.5rem;
+        }
+
+        .demo-creds-row {
+          display: flex;
+          justify-content: space-between;
+          gap: 0.75rem;
+          font-size: 0.72rem;
+          color: #475569;
+          padding: 0.2rem 0;
+        }
+
+        .demo-creds-row code {
+          background: #e0f2fe;
+          border-radius: 6px;
+          color: #0f172a;
+          padding: 0.1rem 0.35rem;
+        }
+
         .submit-btn {
           width: 100%;
           padding: 11px;
@@ -405,12 +464,48 @@ const Login = () => {
 
           {/* Right Form */}
           <div className="login-form-area">
-            <div className="form-heading">Welcome back</div>
-            <div className="form-subheading">Sign in to your Aroha AI account</div>
+            <div style={{display:"flex",gap:"0.5rem",marginBottom:"1rem"}}>
+              <button
+                type="button"
+                onClick={() => switchMode("signin")}
+                style={{
+                  border:"none",
+                  borderRadius:"999px",
+                  padding:"0.5rem 0.9rem",
+                  fontWeight:700,
+                  cursor:"pointer",
+                  background: mode === "signin" ? "#0f3460" : "#e2e8f0",
+                  color: mode === "signin" ? "#fff" : "#475569",
+                }}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("signup")}
+                style={{
+                  border:"none",
+                  borderRadius:"999px",
+                  padding:"0.5rem 0.9rem",
+                  fontWeight:700,
+                  cursor:"pointer",
+                  background: mode === "signup" ? "#0f3460" : "#e2e8f0",
+                  color: mode === "signup" ? "#fff" : "#475569",
+                }}
+              >
+                Sign Up
+              </button>
+            </div>
+            <div className="form-heading">{mode === "signup" ? "Create your account" : "Welcome back"}</div>
+            <div className="form-subheading">
+              {mode === "signup"
+                ? "Choose a profile and get started with just your name, email, and password."
+                : "Sign in to your Aroha AI account"}
+            </div>
 
-            <div className="role-label">I am a</div>
+            <div className="role-label">{mode === "signup" ? "Create account as" : "I am a"}</div>
             <div className="role-grid">
-              {roles.map((role) => (
+              {visibleRoles.map((role) => (
                 <button
                   key={role.id}
                   type="button"
@@ -424,6 +519,20 @@ const Login = () => {
             </div>
 
             <form onSubmit={handleSubmit}>
+              {mode === "signup" && (
+                <div className="input-group">
+                  <label className="input-label">Full name</label>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="input-field"
+                    placeholder="Your full name"
+                    required
+                  />
+                </div>
+              )}
+
               <div className="input-group">
                 <label className="input-label">Email address</label>
                 <input
@@ -451,11 +560,23 @@ const Login = () => {
               {error && <div className="error-msg">⚠ {error}</div>}
 
               <button type="submit" disabled={isLoading} className="submit-btn">
-                {isLoading ? "Signing in…" : "Sign In"}
+                {isLoading
+                  ? mode === "signup" ? "Creating account…" : "Signing in…"
+                  : mode === "signup" ? "Create Account" : "Sign In"}
               </button>
             </form>
 
             <div className="divider-line" />
+            <div style={{display:"flex",justifyContent:"center",marginBottom:"1rem",fontSize:"0.78rem",color:"#64748b"}}>
+              {mode === "signup" ? "Already have an account?" : "New here?"}&nbsp;
+              <button
+                type="button"
+                onClick={() => switchMode(mode === "signup" ? "signin" : "signup")}
+                style={{border:"none",background:"transparent",color:"#0ea5e9",fontWeight:700,cursor:"pointer",padding:0}}
+              >
+                {mode === "signup" ? "Go to sign in" : "Create an account"}
+              </button>
+            </div>
             <div className="trust-row">
               <span className="trust-dot">●</span>
               Secured with 256-bit encryption &nbsp;·&nbsp; Data never shared

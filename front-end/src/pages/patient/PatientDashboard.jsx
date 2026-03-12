@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/useAuth";
 import CompareRecords from "../../components/CompareRecords";
+import { API_BASE_URL } from "../../config/api";
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  ⚙️  API CONFIG
@@ -9,7 +10,7 @@ import CompareRecords from "../../components/CompareRecords";
 //  Patient token is read from localStorage under "token".
 // ─────────────────────────────────────────────────────────────────────────────
 const API = {
-  BASE_URL: "http://localhost:5000/api",
+  BASE_URL: API_BASE_URL,
   USE_REAL_API: false,
   EP: {
     profile:       "/patient/me",
@@ -20,6 +21,18 @@ const API = {
     notifications: "/patient/notifications",
   },
 };
+
+function normalizePatientProfile(profile, fallbackUser) {
+  const baseName = profile?.name || fallbackUser?.name || EMPTY_PATIENT_PROFILE.name;
+
+  return {
+    ...EMPTY_PATIENT_PROFILE,
+    ...(profile || {}),
+    name: baseName,
+    email: profile?.email || fallbackUser?.email || EMPTY_PATIENT_PROFILE.email,
+    avatar: profile?.avatar || initials(baseName),
+  };
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  DOCTOR TEAM MAPPING
@@ -71,18 +84,29 @@ const assignDoctorByReportType = (reportType, patientProfile) => {
 // ─────────────────────────────────────────────────────────────────────────────
 //  DUMMY DATA
 // ─────────────────────────────────────────────────────────────────────────────
-const DUMMY_PROFILE = {
-  id: "P-1001", name: "Aisha Nair", email: "aisha.nair@gmail.com",
-  phone: "+91 94400 11111", dob: "1990-04-12", age: 34,
-  gender: "Female", bloodGroup: "B+",
-  address: "12 MG Road, Kochi, Kerala — 682001",
-  assignedDoctor: "Dr. Arjun Pillai", department: "Cardiology",
-  diagnosis: "Hypertension", status: "Admitted",
-  insurance: "Star Health", insuranceId: "SH-2024-112233",
-  emergencyContact: "Rahul Nair — +91 94400 99991",
-  weight: "58 kg", height: "162 cm", bmi: "22.1",
-  allergies: ["Penicillin"],
-  avatar: "AN", joinedDate: "2021-03-15",
+const EMPTY_PATIENT_PROFILE = {
+  id: "",
+  name: "Patient",
+  email: "",
+  phone: "",
+  dob: "",
+  age: "",
+  gender: "",
+  bloodGroup: "",
+  address: "",
+  assignedDoctor: "",
+  department: "",
+  diagnosis: "",
+  status: "Active",
+  insurance: "",
+  insuranceId: "",
+  emergencyContact: "",
+  weight: "",
+  height: "",
+  bmi: "",
+  allergies: [],
+  avatar: "PT",
+  joinedDate: "",
 };
 
 const DUMMY_VITALS = [
@@ -159,7 +183,7 @@ const avatarColor = s => AVATAR_COLORS[(s?.charCodeAt(0)??0) % AVATAR_COLORS.len
 const initials = n => n ? n.split(" ").filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase() : "?";
 
 function useDummyData(key, delay=400) {
-  const MAP = { profile:DUMMY_PROFILE, vitals:DUMMY_VITALS, records:DUMMY_RECORDS, appointments:DUMMY_APPOINTMENTS, medications:DUMMY_MEDICATIONS, notifications:DUMMY_NOTIFICATIONS };
+  const MAP = { profile:EMPTY_PATIENT_PROFILE, vitals:DUMMY_VITALS, records:DUMMY_RECORDS, appointments:DUMMY_APPOINTMENTS, medications:DUMMY_MEDICATIONS, notifications:DUMMY_NOTIFICATIONS };
   const [data,setData]=useState(null); const [loading,setLoading]=useState(true);
   useEffect(()=>{
      
@@ -172,13 +196,66 @@ function useDummyData(key, delay=400) {
   return {data,loading};
 }
 
+function usePatientProfile(user) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadProfile() {
+      if (!user) {
+        setData(null);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+
+      try {
+        const res = await fetch(`${API.BASE_URL}${API.EP.profile}`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
+        });
+
+        if (!res.ok) {
+          throw new Error(`Profile request failed: ${res.status}`);
+        }
+
+        const profile = await res.json();
+
+        if (!cancelled) {
+          setData(normalizePatientProfile(profile, user));
+        }
+      } catch (error) {
+        console.error("Patient profile fetch failed:", error);
+
+        if (!cancelled) {
+          setData(normalizePatientProfile(null, user));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadProfile();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  return { data, loading };
+}
+
 function useRecords() {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const fetchRecords = async () => {
     setLoading(true);
     try {
-      const res = await fetch("http://localhost:5000/api/records", {
+      const res = await fetch(`${API_BASE_URL}/records`, {
         headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
       });
       if (res.ok) {
@@ -462,7 +539,7 @@ function OverviewPage({ profile, vitals, records, appointments, medications, onV
   );
 }
 
-function RecordsPage({ records, loading, onViewRecord, refetchRecords }) {
+function RecordsPage({ profile, records, loading, onViewRecord, refetchRecords }) {
   const [search,setSearch]=useState("");
   const [filter,setFilter]=useState("All");
   const [uploading,setUploading]=useState(false);
@@ -481,8 +558,8 @@ function RecordsPage({ records, loading, onViewRecord, refetchRecords }) {
     // Using formData to send the file to the backend
     const formData = new FormData();
     formData.append("file", file);
-    formData.append("age", "30"); // Usually from profile, mocked here
-    formData.append("gender", "F");
+    formData.append("age", String(profile?.age || 30));
+    formData.append("gender", profile?.gender?.[0] || "F");
 
     try {
       // Pointing to the new flask API route
@@ -498,7 +575,7 @@ function RecordsPage({ records, loading, onViewRecord, refetchRecords }) {
       const result = await response.json();
       
       // Determine Attending Doctor based on AI Report Type
-      const assignedDoc = assignDoctorByReportType(result.report_type, DUMMY_PROFILE);
+      const assignedDoc = assignDoctorByReportType(result.report_type, profile);
       
       const payload = {
         title: file.name,
@@ -511,7 +588,7 @@ function RecordsPage({ records, loading, onViewRecord, refetchRecords }) {
       };
 
       // Persist to MongoDB backend
-      const saveRes = await fetch("http://localhost:5000/api/records", {
+      const saveRes = await fetch(`${API_BASE_URL}/records`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -865,8 +942,7 @@ export default function PatientDashboard() {
   const [notifs,setNotifs]          = useState(DUMMY_NOTIFICATIONS);
   const notifRef = useRef(null);
 
-  const {data:dummyProfile,  loading:pl} = useDummyData("profile",     300);
-  const profile = dummyProfile ? { ...dummyProfile, name: user?.name || dummyProfile.name, email: user?.email || dummyProfile.email } : null;
+  const { data:profile, loading:pl } = usePatientProfile(user);
   const {data:vitals} = useDummyData("vitals",      450);
   const {data:records,  loading:rl, refetch:refetchRecords} = useRecords();
 
@@ -1137,7 +1213,7 @@ export default function PatientDashboard() {
           {/* Content */}
           <main className="pd-content">
             {page==="overview"     && <OverviewPage     profile={profile} vitals={vitals} records={records} appointments={appts} medications={meds} onViewRecord={setViewRecord} onPage={setPage}/>}
-            {page==="records"      && <RecordsPage      records={records}      loading={rl} onViewRecord={setViewRecord} refetchRecords={refetchRecords}/>}
+            {page==="records"      && <RecordsPage      profile={profile} records={records} loading={rl} onViewRecord={setViewRecord} refetchRecords={refetchRecords}/>}
             {page==="appointments" && <AppointmentsPage appointments={appts}   loading={al}/>}
             {page==="medications"  && <MedicationsPage  medications={meds}     loading={ml}/>}
             {page==="profile"      && <ProfilePage      profile={profile}      loading={pl}/>}

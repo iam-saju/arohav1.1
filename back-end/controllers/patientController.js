@@ -1,11 +1,23 @@
 const Patient = require("../models/Patient");
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
+const { isDemoMode } = require("../config/runtime");
+const {
+  createPatient: createPatientInDemoStore,
+  createUser: createUserInDemoStore,
+  deletePatient: deletePatientFromDemoStore,
+  findPatientByUserId,
+  findUserByEmail,
+  listPatients,
+  updatePatient: updatePatientInDemoStore,
+} = require("../config/demoStore");
 
 // Get all patients
 exports.getPatients = async (req, res) => {
   try {
-    const patients = await Patient.find().sort({ createdAt: -1 });
+    const patients = isDemoMode()
+      ? listPatients()
+      : await Patient.find().sort({ createdAt: -1 });
     res.json(patients);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -19,7 +31,9 @@ exports.createPatient = async (req, res) => {
     
     // Check if user already exists (if email provided)
     if (patientData.email) {
-      const existingUser = await User.findOne({ email: patientData.email });
+      const existingUser = isDemoMode()
+        ? findUserByEmail(patientData.email)
+        : await User.findOne({ email: patientData.email });
       if (existingUser) {
         return res.status(400).json({ message: "A user with this email already exists" });
       }
@@ -28,23 +42,34 @@ exports.createPatient = async (req, res) => {
     // Create user account if password provided
     if (patientData.password) {
       const hashedPassword = await bcrypt.hash(patientData.password, 10);
-      await User.create({
-        name: patientData.name,
-        email: patientData.email,
-        password: hashedPassword,
-        role: "PATIENT"
-      });
+      if (isDemoMode()) {
+        createUserInDemoStore({
+          name: patientData.name,
+          email: patientData.email,
+          password: hashedPassword,
+          role: "PATIENT",
+        });
+      } else {
+        await User.create({
+          name: patientData.name,
+          email: patientData.email,
+          password: hashedPassword,
+          role: "PATIENT"
+        });
+      }
     }
 
     // Create patient record
     // Note: Hybrid mapping to support both legacy and new frontend fields
-    const newPatient = new Patient({
+    const newPatientPayload = {
       ...patientData,
       doctorAssigned: patientData.doctorAssigned || patientData.assignedDoctor,
       patientId: patientData.patientId || patientData.id || `P-${Date.now()}`
-    });
+    };
 
-    const savedPatient = await newPatient.save();
+    const savedPatient = isDemoMode()
+      ? createPatientInDemoStore(newPatientPayload)
+      : await new Patient(newPatientPayload).save();
     res.status(201).json(savedPatient);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -55,11 +80,13 @@ exports.createPatient = async (req, res) => {
 exports.updatePatient = async (req, res) => {
   try {
     const { id } = req.params;
-    const updatedPatient = await Patient.findOneAndUpdate(
-      { patientId: id },
-      req.body,
-      { new: true }
-    );
+    const updatedPatient = isDemoMode()
+      ? updatePatientInDemoStore(id, req.body)
+      : await Patient.findOneAndUpdate(
+          { patientId: id },
+          req.body,
+          { new: true }
+        );
     if (!updatedPatient) return res.status(404).json({ message: "Patient not found" });
     res.json(updatedPatient);
   } catch (error) {
@@ -71,7 +98,9 @@ exports.updatePatient = async (req, res) => {
 exports.deletePatient = async (req, res) => {
   try {
     const { id } = req.params;
-    const patient = await Patient.findOneAndDelete({ patientId: id });
+    const patient = isDemoMode()
+      ? deletePatientFromDemoStore(id)
+      : await Patient.findOneAndDelete({ patientId: id });
     if (!patient) return res.status(404).json({ message: "Patient not found" });
     res.json({ message: "Patient deleted successfully" });
   } catch (error) {
@@ -84,14 +113,56 @@ exports.updatePatientStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const updatedPatient = await Patient.findOneAndUpdate(
-      { patientId: id },
-      { status },
-      { new: true }
-    );
+    const updatedPatient = isDemoMode()
+      ? updatePatientInDemoStore(id, { status })
+      : await Patient.findOneAndUpdate(
+          { patientId: id },
+          { status },
+          { new: true }
+        );
     if (!updatedPatient) return res.status(404).json({ message: "Patient not found" });
     res.json(updatedPatient);
   } catch (error) {
     res.status(400).json({ message: error.message });
+  }
+};
+
+exports.getCurrentPatientProfile = async (req, res) => {
+  try {
+    const patient = isDemoMode()
+      ? findPatientByUserId(req.user.id)
+      : await Patient.findOne({ userId: req.user.id });
+
+    if (!patient) {
+      return res.status(404).json({ message: "Patient profile not found" });
+    }
+
+    res.json({
+      id: patient.patientId,
+      userId: req.user.id,
+      name: patient.name,
+      email: patient.email,
+      phone: patient.phone,
+      dob: patient.dob,
+      age: patient.age,
+      gender: patient.gender,
+      bloodGroup: patient.bloodGroup,
+      address: patient.address,
+      assignedDoctor: patient.assignedDoctor || patient.doctorAssigned || "",
+      department: patient.department || "General",
+      diagnosis: patient.diagnosis || "",
+      status: patient.status || "Active",
+      insurance: patient.insurance || "",
+      insuranceId: patient.insuranceId || "",
+      emergencyContact: patient.emergencyContact || "",
+      weight: patient.weight || "",
+      height: patient.height || "",
+      bmi: patient.bmi || "",
+      allergies: patient.allergies || [],
+      avatar: patient.avatar || patient.name?.slice(0, 2)?.toUpperCase() || "PT",
+      joinedDate: patient.registeredDate || patient.createdAt,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 };

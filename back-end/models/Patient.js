@@ -1,6 +1,13 @@
 const mongoose = require("mongoose");
 
 const patientSchema = new mongoose.Schema({
+userId: {
+type: mongoose.Schema.Types.ObjectId,
+ref: "User",
+unique: true,
+sparse: true
+},
+
 patientId: {
 type: String,
 required: true,
@@ -15,14 +22,12 @@ trim: true
 
 age: {
 type: Number,
-required: true,
 min: 0
 },
 
 gender: {
 type: String,
-enum: ["Male", "Female", "Other"],
-required: true
+enum: ["Male", "Female", "Other"]
 },
 
 bloodGroup: {
@@ -32,7 +37,11 @@ enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
 
 phone: {
 type: String,
-required: true
+default: ""
+},
+
+dob: {
+type: Date
 },
 
 email: {
@@ -45,13 +54,54 @@ type: String
 
 doctorAssigned: {
   type: String,
-  required: true
+  default: ""
+},
+
+assignedDoctor: {
+type: String,
+default: ""
+},
+
+status: {
+type: String,
+default: "Active"
+},
+
+department: {
+type: String
+},
+
+diagnosis: {
+type: String
+},
+
+weight: {
+type: String
+},
+
+height: {
+type: String
+},
+
+bmi: {
+type: String
+},
+
+insurance: {
+type: String
+},
+
+insuranceId: {
+type: String
+},
+
+avatar: {
+type: String
 },
 
 emergencyContact: {
-name: String,
-phone: String,
-relation: String
+type: mongoose.Schema.Types.Mixed,
+default: ""
 },
 
 allergies: {

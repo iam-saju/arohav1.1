@@ -19,6 +19,7 @@ app.use(express.json());
 
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/patient", patientRoutes);
 app.use("/api/patients", patientRoutes);
 app.use("/api/notes", noteRoutes);
 app.use("/api", doctorRoutes);

@@ -7,7 +7,7 @@
 
 require("dotenv").config({ override: true });
 
-const BASE_URL = "http://localhost:5000";
+const BASE_URL = process.env.API_ROOT_URL || "http://127.0.0.1:5050";
 
 // ─── Colours ────────────────────────────────────────────────────────────────
 const G = "\x1b[32m", R = "\x1b[31m", Y = "\x1b[33m", C = "\x1b[36m", W = "\x1b[37m", RST = "\x1b[0m";

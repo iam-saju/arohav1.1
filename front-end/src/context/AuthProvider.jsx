@@ -48,13 +48,25 @@ export const AuthProvider = ({ children }) => {
     return userRes.data;
   };
 
+  const signup = async (payload) => {
+
+    const res = await API.post("/auth/signup", payload);
+
+    const token = res.data.token;
+
+    localStorage.setItem("token", token);
+    setUser(res.data.user);
+
+    return res.data.user;
+  };
+
   const logout = () => {
     localStorage.removeItem("token");
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, signup, logout, loading }}>
       {children}
     </AuthContext.Provider>
   );

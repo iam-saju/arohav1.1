@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { API_BASE_URL } from "../../config/api";
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  ⚙️  API CONFIG
@@ -8,7 +9,7 @@ import React, { useState, useEffect, useRef } from "react";
 //  Mirrors the same pattern used in AdminDoctors & AdminDashboard
 // ─────────────────────────────────────────────────────────────────────────────
 const API = {
-  BASE_URL: "http://localhost:5000/api",
+  BASE_URL: API_BASE_URL,
   USE_REAL_API: false,
   EP: {
     list:   "/patients",
